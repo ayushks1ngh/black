@@ -1,0 +1,61 @@
+name: hindsight-ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  PIP_UPLOADED_PRIOR_TO: P2D
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-sonar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          pip-version: "26.1"
+
+      # Mirrors tox.ini: the `tests` dependency group plus the `d` extra.
+      - name: Install dependencies
+        run: python -m pip install --group tests -e ".[d]" pytest-cov
+
+      - name: Unit tests with coverage
+        env:
+          PYTHONWARNDEFAULTENCODING: "1"
+        run: |
+          xdist=()
+          if python -c "import xdist" 2>/dev/null; then
+            xdist=(--numprocesses auto)
+          fi
+          # Without the `jupyter` extra, tests marked `jupyter` are skipped.
+          if python -c "import IPython, tokenize_rt" 2>/dev/null; then
+            optional=jupyter
+          else
+            optional=no_jupyter
+          fi
+          python -m pytest tests --run-optional "$optional" "${xdist[@]}" \
+            --cov=src/black --cov=src/blib2to3 --cov-report=term \
+            -v --color=yes
+          # --omit replaces [tool.coverage.report] omit, which excludes blib2to3.
+          python -m coverage xml -o coverage.xml --omit='tests/data/*'
+
+      - name: SonarQube scan
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
