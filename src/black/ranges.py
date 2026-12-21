@@ -56,6 +56,17 @@ def is_valid_line_range(lines: tuple[int, int]) -> bool:
     return lines[0] <= lines[1]
 
 
+def lines_without_first_line(
+    lines: Collection[tuple[int, int]],
+) -> list[tuple[int, int]]:
+    """Returns the line ranges relative to the source without its first line.
+
+    Ranges that only cover the first line end at line 0, so `sanitized_lines`
+    removes them.
+    """
+    return [(start - 1, end - 1) for start, end in lines]
+
+
 def sanitized_lines(
     lines: Collection[tuple[int, int]], src_contents: str
 ) -> Collection[tuple[int, int]]:
