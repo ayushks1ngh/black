@@ -311,6 +311,17 @@ class LineGenerator(Visitor[Line]):
 
         yield from self.visit_default(node)
 
+    def visit_argument(self, node: Node) -> Iterator[Line]:
+        if (
+            Preview.wrap_long_dict_values_in_parens in self.mode
+            and len(node.children) == 3
+            and node.children[1].type == token.EQUAL
+            and node.children[2].type != syms.atom
+        ):
+            wrap_in_parentheses(node, node.children[2], visible=False)
+
+        yield from self.visit_default(node)
+
     def visit_funcdef(self, node: Node) -> Iterator[Line]:
         """Visit function definition."""
         yield from self.line()
@@ -1521,6 +1532,16 @@ def _maybe_split_omitting_optional_parens(
                     " line."
                 ) from e
 
+    if (
+        Preview.wrap_long_dict_values_in_parens in mode
+        and _is_keyword_argument_value_parens(rhs.opening_bracket)
+        and not can_be_split(rhs.body)
+        and not is_line_short_enough(rhs.head, mode=mode)
+    ):
+        raise CannotSplit(
+            "Splitting at the keyword argument value would not make the line fit."
+        )
+
     ensure_visible(rhs.opening_bracket)
     ensure_visible(rhs.closing_bracket)
     if split_symmetric_collection_binops:
@@ -1528,6 +1549,17 @@ def _maybe_split_omitting_optional_parens(
     for result in (rhs.head, rhs.body, rhs.tail):
         if result:
             yield result
+
+
+def _is_keyword_argument_value_parens(opening_bracket: Leaf) -> bool:
+    """Returns whether `opening_bracket` is an invisible paren around a keyword
+    argument value."""
+    return (
+        not opening_bracket.value
+        and opening_bracket.parent is not None
+        and opening_bracket.parent.parent is not None
+        and opening_bracket.parent.parent.type == syms.argument
+    )
 
 
 def _prefer_split_rhs_oop_over_rhs(
