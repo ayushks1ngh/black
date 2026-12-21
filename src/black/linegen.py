@@ -227,6 +227,21 @@ class LineGenerator(Visitor[Line]):
 
         yield from self.visit_default(node)
 
+    def visit_lambdef(self, node: Node) -> Iterator[Line]:
+        """Visit a lambda, giving its body invisible parens to split a long one on."""
+        body = node.children[-1]
+        if (
+            Preview.avoid_parens_for_unbreakable_rhs_in_assignments in self.mode
+            and body.type != syms.atom
+            # `# fmt: off` and `# fmt: skip` can hide part of the lambda
+            and body.prev_sibling is not None
+            and body.prev_sibling.type == token.COLON
+            and not any(leaf.type == STANDALONE_COMMENT for leaf in body.leaves())
+        ):
+            wrap_in_parentheses(node, body, visible=False)
+
+        yield from self.visit_default(node)
+
     def visit_comparison(self, node: Node) -> Iterator[Line]:
         if Preview.remove_redundant_comparison_parentheses in self.mode:
             _normalize_comparison_operands(node, mode=self.mode, features=self.features)
@@ -1563,6 +1578,16 @@ def _prefer_split_rhs_oop_over_rhs(
             )
         )
 
+    # Keep the parens around a lambda or its body when omitting them would leave
+    # the lambda's parameters, which can't be split, on a line that's too long
+    if (
+        Preview.avoid_parens_for_unbreakable_rhs_in_assignments in mode
+        and _is_lambda_or_lambda_body_paren(rhs.opening_bracket)
+        and is_line_short_enough(rhs.head, mode=mode)
+        and not is_line_short_enough(rhs_oop.head, mode=mode)
+    ):
+        return False
+
     # the split is right after `=`
     if not (len(rhs.head.leaves) >= 2 and rhs.head.leaves[-2].type == token.EQUAL):
         # Unless omitting them would make the assignment head overlong
@@ -1621,6 +1646,16 @@ def _prefer_split_rhs_oop_over_rhs(
             # the first line is short enough
             and is_line_short_enough(rhs_oop.head, mode=mode)
         )
+    )
+
+
+def _is_lambda_or_lambda_body_paren(opening_bracket: Leaf) -> bool:
+    """Is `opening_bracket` an invisible paren around a lambda or a lambda's body?"""
+    atom = opening_bracket.parent
+    if opening_bracket.value or atom is None or atom.type != syms.atom:
+        return False
+    return atom.children[1].type == syms.lambdef or (
+        atom.parent is not None and atom.parent.type == syms.lambdef
     )
 
 
