@@ -82,6 +82,7 @@ from black.parsing import (  # noqa F401
 from black.ranges import (
     adjusted_lines,
     convert_unchanged_lines,
+    lines_without_first_line,
     parse_line_ranges,
     sanitized_lines,
 )
@@ -1132,6 +1133,7 @@ def format_file_in_place(
     with open(src, "rb") as buf:
         if mode.skip_source_first_line:
             header = buf.readline()
+            lines = lines_without_first_line(lines)
         src_contents, encoding, newline = decode_bytes(buf.read(), mode)
     try:
         dst_contents = format_file_contents(
@@ -1198,7 +1200,10 @@ def format_stdin_to_stdout(
     header_str = ""
     if content is None:
         buf = io.BytesIO(sys.stdin.buffer.read())
-        header = buf.readline() if mode.skip_source_first_line else b""
+        header = b""
+        if mode.skip_source_first_line:
+            header = buf.readline()
+            lines = lines_without_first_line(lines)
         src, encoding, newline = decode_bytes(buf.read(), mode)
         header_str = header.decode(encoding)
         if newline != "\n" and header_str.endswith(newline):
